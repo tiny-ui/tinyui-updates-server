@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CONFORMANCE } from "./conformance.ts";
 import { ADMIN, newKeyPair, publishPointer, request, setup, signedPackage, uploadContent } from "./helpers.ts";
 
 describe("publishing and delivery", () => {
@@ -105,7 +106,7 @@ describe("publishing and delivery", () => {
         await uploadContent(app, pkg, "1", p, token);
         const r = await publishPointer(app, "production", pkg, "1", p, token);
         expect(r.status).toBe(400);
-        expect(await r.text()).toContain("hashes does not cover exactly the modules in pages, the i18n files and the assets");
+        expect(await r.text()).toContain("which hashes does not list");
     });
 
     it("publishes a package with images only once they are uploaded and match, and serves them", async () => {
@@ -138,7 +139,7 @@ describe("publishing and delivery", () => {
         await uploadContent(app, pkg, "1", left, token);
         const r = await publishPointer(app, "production", pkg, "1", left, token);
         expect(r.status).toBe(400);
-        expect(await r.text()).toContain("hashes does not cover exactly the modules in pages, the i18n files and the assets");
+        expect(await r.text()).toContain("which hashes does not list");
 
         const twice = await signedPackage({ version: "20260922T110000Z-abcdef2", key: { publicKey: left.publicKey, privateKey: left.privateKey }, assets: { "assets/a.png": "A" }, edit: (m) => { m["assets"] = ["assets/a.png", "assets/a.png"]; } });
         await uploadContent(app, pkg, "1", twice, token);
@@ -287,44 +288,44 @@ describe("publishing and delivery", () => {
         expect((await publishPointer(app, "staging", pkg, "1", impossible, token)).status).toBe(400);
     });
 
-    it("accepts a package tinyui bundle signed with Node's crypto", async () => {
-        // the same fixture the Kotlin client verifies (tinyui updates/src/commonTest Fixture.kt)
-        const publicKey = "BEbccwd4v7RnidrsHeZ6qqJF+yNy4DTEe/JHkHL470V74M9sYGxpekukLlpXv2qrru7ptyfKS1c7eC26sn7wKdI=";
-        const signature = "MEUCIQCFnOw6pTRT9OYOsp/tdMzCD9DB8SnFmjop2KssJl0QEwIgXr0EWLdYlxagsjCVFwz0GTP5UZBlI0U1pGcQMWzOjuw=";
-        const version = "20260922T100000Z-abcdef1";
-        const manifest = [
-            "{",
-            '  "pages": [',
-            '    "shop/home"',
-            "  ],",
-            '  "files": {',
-            '    "shop/home": "pages/home"',
-            "  },",
-            '  "buildIds": {',
-            '    "shop/home": "cccccccc"',
-            "  },",
-            '  "name": "shop",',
-            `  "publicKey": "${publicKey}",`,
-            `  "version": "${version}",`,
-            '  "createdAt": "2026-09-22T10:00:00Z",',
-            '  "engine": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",',
-            '  "tinyui": "0.5.0",',
-            '  "hashes": {',
-            '    "shop/home": "6ca9202ab8e55afbd5f0e68113ef733655c190b1531cc7e1fc17ea3bb8d32230"',
-            "  },",
-            '  "hostVersion": "1"',
-            "}",
-            "",
-        ].join("\n");
-        const { app, pkg, token } = await setup({ publicKey });
-        for (const [path, text] of Object.entries({ "pages/home.jsb": "HOME2" })) {
-            expect((await request(`/${app}/${pkg}/1/${version}/${path}`, { method: "PUT", token, body: text })).status).toBe(201);
+    it("accepts the conformance package, and only once every file its hashes lists is uploaded", async () => {
+        // what tinyui build and tinyui bundle produce, every kind of file a package carries (tinyui docs/updates.md §1)
+        const served = Object.fromEntries(Object.entries(CONFORMANCE).map(([path, base64]) => [path, Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0))]));
+        const pointerPath = Object.keys(served).find((path) => path.endsWith("/current.json"))!;
+        const [name, hostVersion] = pointerPath.split("/") as [string, string];
+        const pointer = JSON.parse(new TextDecoder().decode(served[pointerPath])) as { version: string; signature: string };
+        const prefix = `${name}/${hostVersion}/${pointer.version}/`;
+        const manifestBytes = served[`${prefix}manifest.json`]!;
+        const manifest = JSON.parse(new TextDecoder().decode(manifestBytes)) as { publicKey: string; hashes: Record<string, string>; assets?: string[] };
+        expect(manifest.assets?.length, "the package has an image, or this proves less").toBeGreaterThan(0);
+        const { app, pkg, token } = await setup({ publicKey: manifest.publicKey, pkg: name });
+        const put = (path: string) => request(`/${app}/${pkg}/${hostVersion}/${pointer.version}/${path}`, { method: "PUT", token, body: served[`${prefix}${path}`] as BodyInit });
+        expect((await put("manifest.json")).status).toBe(201);
+        const paths = Object.keys(manifest.hashes);
+        const publish = () => request(`/${app}/production/${pkg}/${hostVersion}/current.json`, { method: "PUT", token, json: { version: pointer.version, signature: pointer.signature } });
+        for (const path of paths) {
+            const early = await publish();
+            expect(early.status).toBe(409);
+            expect(await early.text()).toContain(`${path} is not uploaded yet`);
+            expect((await put(path)).status).toBe(201);
         }
-        expect((await request(`/${app}/${pkg}/1/${version}/manifest.json`, { method: "PUT", token, body: manifest })).status).toBe(201);
-        const published = await request(`/${app}/production/${pkg}/1/current.json`, { method: "PUT", token, json: { version, signature } });
-        const publishedText = await published.text();
-        expect(published.status, publishedText).toBe(200);
-        expect(await (await request(`/${app}/production/${pkg}/1/current.json`)).json()).toEqual({ version, rollout: 100, signature });
+        const published = await publish();
+        expect(published.status, await published.clone().text()).toBe(200);
+        for (const path of paths) expect((await request(`/${app}/production/${pkg}/${hostVersion}/${pointer.version}/${path}`)).status).toBe(200);
+    });
+
+    it("refuses a manifest naming a file its hashes does not list", async () => {
+        // what tinyui 0.15 and earlier wrote: a page's bytecode keyed by its module name
+        const p = await signedPackage({ edit: (m) => {
+            const hashes = m["hashes"] as Record<string, string>;
+            hashes["shop/home"] = hashes["pages/home.jsb"]!;
+            delete hashes["pages/home.jsb"];
+        } });
+        const { app, pkg, token } = await setup({ publicKey: p.publicKey });
+        await uploadContent(app, pkg, "1", p, token);
+        const r = await publishPointer(app, "production", pkg, "1", p, token);
+        expect(r.status).toBe(400);
+        expect(await r.text()).toContain("names pages/home.jsb, which hashes does not list");
     });
 
     it("keeps a version immutable under concurrent uploads, and lists concurrent publishes completely", async () => {

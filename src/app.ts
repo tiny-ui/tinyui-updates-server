@@ -209,10 +209,10 @@ export function createApp({ storage, adminToken, maxObjectBytes }: Deps): Hono {
         if (manifest.hostVersion !== hostVersion) return fail(c, 400, `manifest hostVersion ${manifest.hostVersion} is not the path host version ${hostVersion}`);
         if (manifest.version !== version) return fail(c, 400, `manifest version ${manifest.version} is not the pointer version ${version}`);
         if (manifest.publicKey !== registered.publicKey) return fail(c, 400, "manifest publicKey is not the registered one");
-        for (const { path, hashKey } of payload(manifest)) {
+        for (const path of payload(manifest)) {
             const info = await storage.headObject(objectKey(appId, pkg, hostVersion, version, path));
             if (!info) return fail(c, 409, `${version}/${path} is not uploaded yet`);
-            if (info.sha256 !== manifest.hashes[hashKey]) return fail(c, 409, `${version}/${path} does not match manifest.hashes`);
+            if (info.sha256 !== manifest.hashes[path]) return fail(c, 409, `${version}/${path} does not match manifest.hashes`);
         }
 
         const pointerKey = docKeys.pointer(appId, pkg, hostVersion, channel);
