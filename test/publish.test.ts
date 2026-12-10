@@ -298,6 +298,7 @@ describe("publishing and delivery", () => {
         const manifestBytes = served[`${prefix}manifest.json`]!;
         const manifest = JSON.parse(new TextDecoder().decode(manifestBytes)) as { publicKey: string; hashes: Record<string, string>; assets?: string[] };
         expect(manifest.assets?.length, "the package has an image, or this proves less").toBeGreaterThan(0);
+        expect(manifest.hashes, "and a file only hashes names, standing for kinds of file to come").toHaveProperty(["data/untyped.bin"]);
         const { app, pkg, token } = await setup({ publicKey: manifest.publicKey, pkg: name });
         const put = (path: string) => request(`/${app}/${pkg}/${hostVersion}/${pointer.version}/${path}`, { method: "PUT", token, body: served[`${prefix}${path}`] as BodyInit });
         expect((await put("manifest.json")).status).toBe(201);
@@ -312,6 +313,22 @@ describe("publishing and delivery", () => {
         const published = await publish();
         expect(published.status, await published.clone().text()).toBe(200);
         for (const path of paths) expect((await request(`/${app}/production/${pkg}/${hostVersion}/${pointer.version}/${path}`)).status).toBe(200);
+    });
+
+    it("refuses hashes that list the manifest itself, a file inside another, or come as an array", async () => {
+        const cases: [string, (m: Record<string, unknown>) => void, string][] = [
+            ["self", (m) => { (m["hashes"] as Record<string, string>)["manifest.json"] = "0".repeat(64); }, "hashes lists manifest.json"],
+            ["nested", (m) => { (m["hashes"] as Record<string, string>)["pages/home.jsb/x"] = "0".repeat(64); }, "hashes lists both pages/home.jsb and pages/home.jsb/x"],
+            ["array", (m) => { m["hashes"] = []; m["pages"] = []; m["files"] = {}; }, "hashes must map paths to strings"],
+        ];
+        for (const [version, edit, message] of cases) {
+            const p = await signedPackage({ version, edit });
+            const { app, pkg, token } = await setup({ publicKey: p.publicKey });
+            await uploadContent(app, pkg, "1", p, token);
+            const r = await publishPointer(app, "production", pkg, "1", p, token);
+            expect(r.status, version).toBe(400);
+            expect(await r.text()).toContain(message);
+        }
     });
 
     it("refuses a manifest naming a file its hashes does not list", async () => {
