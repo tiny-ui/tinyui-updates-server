@@ -29,6 +29,34 @@ describe("publishing and delivery", () => {
         expect((await request(`/${app}/staging/${pkg}/1/current.json`)).status).toBe(404);
     });
 
+    it("lets any origin read what clients read, and only read", async () => {
+        const p = await signedPackage();
+        const { app, pkg, token } = await setup({ publicKey: p.publicKey });
+        await uploadContent(app, pkg, "1", p, token);
+        expect((await publishPointer(app, "production", pkg, "1", p, token)).status).toBe(200);
+        const origin = { Origin: "https://dashboard.example" };
+
+        for (const path of [`/${app}/production/${pkg}/1/current.json`, `/${app}/production/${pkg}/1/${p.version}/manifest.json`]) {
+            const read = await request(path, { headers: origin });
+            expect(read.status).toBe(200);
+            expect(read.headers.get("access-control-allow-origin")).toBe("*");
+        }
+        // a missing pointer is an answer too: the reader can tell "not published" from "not allowed"
+        const missing = await request(`/${app}/staging/${pkg}/1/current.json`, { headers: origin });
+        expect(missing.status).toBe(404);
+        expect(missing.headers.get("access-control-allow-origin")).toBe("*");
+
+        const preflight = await request(`/${app}/production/${pkg}/1/current.json`, {
+            method: "OPTIONS",
+            headers: { ...origin, "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "authorization" },
+        });
+        expect(preflight.headers.get("access-control-allow-methods")).toBe("GET,HEAD");
+        // management stays same-origin
+        const releases = await request(`/${app}/${pkg}/1/releases`, { headers: origin, token });
+        expect(releases.status).toBe(200);
+        expect(releases.headers.get("access-control-allow-origin")).toBeNull();
+    });
+
     it("refuses a pointer before its content, and content that disagrees with the manifest", async () => {
         const p = await signedPackage();
         const { app, pkg, token } = await setup({ publicKey: p.publicKey });

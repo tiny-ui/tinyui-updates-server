@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import type { Context } from "hono";
 import { anyPackageToken, canManage, docKeys, isAdmin, issueAppToken, issueToken, packageToken, revokeAppToken, revokeToken } from "./auth.ts";
 import { isHostVersion, isName, isObjectPath, isSegment } from "./ids.ts";
@@ -248,7 +249,13 @@ export function createApp({ storage, adminToken, maxObjectBytes }: Deps): Hono {
 
     // ---- delivery (public), §2 ----
 
-    app.get("/:app/:channel/:pkg/:hostVersion/current.json", async (c) => {
+    // Anyone may read what clients read, so pages on other origins (an adoption dashboard reading the live pointer) may too.
+    // Only GET / HEAD and their preflight: the publishing PUTs on the same paths stay same-origin.
+    const POINTER = "/:app/:channel/:pkg/:hostVersion/current.json";
+    const CONTENT = "/:app/:channel/:pkg/:hostVersion/:version/*";
+    app.on(["GET", "HEAD", "OPTIONS"], [POINTER, CONTENT], cors({ origin: "*", allowMethods: ["GET", "HEAD"] }));
+
+    app.get(POINTER, async (c) => {
         const { app: appId, channel, pkg, hostVersion } = c.req.param();
         if (!isName(appId) || !isName(channel) || !isName(pkg) || !isHostVersion(hostVersion)) return fail(c, 404, "not found");
         const pointer = await storage.getDoc<PointerDoc>(docKeys.pointer(appId, pkg, hostVersion, channel));
@@ -256,7 +263,7 @@ export function createApp({ storage, adminToken, maxObjectBytes }: Deps): Hono {
         return c.json(pointer, 200, { "Cache-Control": "no-store" });
     });
 
-    app.get("/:app/:channel/:pkg/:hostVersion/:version/*", async (c) => {
+    app.get(CONTENT, async (c) => {
         const { app: appId, channel, pkg, hostVersion, version } = c.req.param();
         const path = c.req.path.split("/").slice(6).join("/");
         if (!isName(appId) || !isName(channel) || !isName(pkg) || !isHostVersion(hostVersion) || !isSegment(version) || !isObjectPath(path)) return fail(c, 404, "not found");

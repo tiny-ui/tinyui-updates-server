@@ -18,6 +18,9 @@ Two kinds of `GET`, relative to `https://<host>/<app>/<channel>`:
 `<hostVersion>` is the positive integer a host App declares for what it promises to pages: it goes up when host components or capabilities change, when pages may use a newer TinyUI runtime, or when the JS engine changes. It is not the TinyUI version: upgrading TinyUI alone leaves it as is, and the manifest's `engine` / `tinyui` are checked on their own; it plays the role of Expo's `runtimeVersion` but is always a positive integer that counts host changes, never an App version such as `1.2.0`; see the TinyUI repo's `docs/updates.md`.
 
 Content is stored once per `(app, pkg, hostVersion, version)`; a channel is only a pointer, so promoting a verified version from `staging` to `production` moves the pointer and transfers nothing.
+transfers nothing.
+
+Both are readable from any origin (`Access-Control-Allow-Origin: *`, `GET` / `HEAD` only): what clients read is public anyway, and a dashboard in the browser can then read the live pointer to measure adoption against it. Publishing and management stay same-origin.
 
 ## Publishing
 
