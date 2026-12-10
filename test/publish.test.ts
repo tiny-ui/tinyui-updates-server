@@ -51,6 +51,10 @@ describe("publishing and delivery", () => {
             headers: { ...origin, "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "authorization" },
         });
         expect(preflight.headers.get("access-control-allow-methods")).toBe("GET,HEAD");
+        // HEAD reaches the GET handler through the CORS route, and the preflight itself succeeds
+        const head = await request(`/${app}/production/${pkg}/1/current.json`, { method: "HEAD", headers: origin });
+        expect([head.status, head.headers.get("access-control-allow-origin")]).toEqual([200, "*"]);
+        expect([preflight.status, preflight.headers.get("access-control-allow-origin")]).toEqual([204, "*"]);
         // management stays same-origin
         const releases = await request(`/${app}/${pkg}/1/releases`, { headers: origin, token });
         expect(releases.status).toBe(200);

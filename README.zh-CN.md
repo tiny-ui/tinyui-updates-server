@@ -18,7 +18,6 @@
 `<hostVersion>` 是宿主 App 为"它对页面承诺了什么"声明的正整数：宿主组件、宿主能力增删或改动，页面要用更新的 TinyUI 运行时，或者换了 JS 引擎，都加 1。它不是 TinyUI 版本：单纯升级 TinyUI 不动它，manifest 的 `engine` / `tinyui` 另行校验，作用同 Expo 的 `runtimeVersion`，但取值只能是正整数、数的是宿主的变化，不是 `1.2.0` 这类 App 版本号，见 TinyUI 仓的 `docs/updates.md`。
 
 内容按 `(app, pkg, hostVersion, version)` 存一份；channel 只是指针，staging 验过的版本晋级到 production 只动指针，不重传。
-只动指针，不重传。
 
 这两类都允许任意来源读取（`Access-Control-Allow-Origin: *`，仅 `GET` / `HEAD`）：客户端读的东西本来就公开，放开后浏览器里的看板可以直接读线上指针，按它算覆盖率。发布与管理接口仍只限同源。
 
