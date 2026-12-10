@@ -5,6 +5,7 @@ import { looksLikePublicKey } from "./signature.ts";
 export interface Manifest {
     pages: string[];
     files: Record<string, string>;
+    /** Path inside the version directory → sha256 hex, one entry per file besides `manifest.json`: its keys are the version's files (tinyui docs/updates.md §1). */
     hashes: Record<string, string>;
     name: string;
     publicKey: string;
@@ -17,12 +18,17 @@ export interface Manifest {
     assets?: string[];
 }
 
-/** Every file of the version besides `manifest.json`, with its key into `hashes`. */
-export function payload(manifest: Manifest): { path: string; hashKey: string }[] {
+/** Every file of the version besides `manifest.json`: the keys of `hashes`, which [parseManifest] has checked. */
+export function payload(manifest: Manifest): string[] {
+    return Object.keys(manifest.hashes);
+}
+
+/** The files the manifest's other fields point at: each page's bytecode, each language's strings, each image. */
+function namedFiles(manifest: Manifest): string[] {
     return [
-        ...manifest.pages.map((module) => ({ path: `${manifest.files[module]}.jsb`, hashKey: module })),
-        ...Object.values(manifest.i18n?.files ?? {}).map((path) => ({ path, hashKey: path })),
-        ...(manifest.assets ?? []).map((path) => ({ path, hashKey: path })),
+        ...manifest.pages.map((module) => `${manifest.files[module]}.jsb`),
+        ...Object.values(manifest.i18n?.files ?? {}),
+        ...(manifest.assets ?? []),
     ];
 }
 
@@ -43,7 +49,7 @@ export function parseManifest(text: string): Manifest {
     };
     const table = (key: "files" | "hashes"): Record<string, string> => {
         const map = m[key];
-        if (typeof map !== "object" || map === null || !Object.values(map).every((v) => typeof v === "string")) throw new Error(`manifest.json ${key} must map module names to strings`);
+        if (typeof map !== "object" || map === null || Array.isArray(map) || !Object.values(map).every((v) => typeof v === "string")) throw new Error(`manifest.json ${key} must map ${key === "files" ? "module names" : "paths"} to strings`);
         return map as Record<string, string>;
     };
     const string = (key: keyof Manifest): string => {
@@ -83,23 +89,14 @@ export function parseManifest(text: string): Manifest {
     if (!looksLikePublicKey(manifest.publicKey)) throw new Error("manifest.json publicKey is not a P-256 point");
     const modules = manifest.pages;
     if (new Set(modules).size !== modules.length) throw new Error("manifest.json lists a module twice");
-    const strings = Object.values(manifest.i18n?.files ?? {});
     const assets = manifest.assets ?? [];
     if (new Set(assets).size !== assets.length) throw new Error("manifest.json lists an asset twice");
-    const expected = { files: modules, hashes: [...modules, ...strings, ...assets] };
-    for (const key of ["files", "hashes"] as const) {
-        const keys = Object.keys(manifest[key]).sort();
-        if (keys.join("\n") !== [...expected[key]].sort().join("\n")) throw new Error(`manifest.json ${key} does not cover exactly the modules in pages${key === "hashes" ? ", the i18n files and the assets" : ""}`);
+    if (Object.keys(manifest.files).sort().join("\n") !== [...modules].sort().join("\n")) throw new Error("manifest.json files does not cover exactly the modules in pages");
+    for (const path of Object.keys(manifest.hashes)) {
+        if (!isObjectPath(path)) throw new Error(`manifest.json hashes lists ${path}, which is not a file path`);
     }
-    for (const path of Object.values(manifest.files)) {
-        if (!isObjectPath(path + ".jsb")) throw new Error(`manifest.json files entry ${path} is not a file path`);
-    }
-    for (const path of strings) {
-        if (!isObjectPath(path)) throw new Error(`manifest.json i18n file ${path} is not a file path`);
-    }
-    for (const path of assets) {
-        if (!isObjectPath(path)) throw new Error(`manifest.json asset ${path} is not a file path`);
-    }
+    const unlisted = namedFiles(manifest).filter((path) => !Object.hasOwn(manifest.hashes, path));
+    if (unlisted.length > 0) throw new Error(`manifest.json names ${unlisted.join(", ")}, which hashes does not list; bundle it again with a current tinyui-cli`);
     for (const hash of Object.values(manifest.hashes)) {
         if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("manifest.json hashes must be sha256 hex");
     }

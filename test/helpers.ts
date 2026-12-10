@@ -40,7 +40,7 @@ export async function signedPackage(options: {
     const files = Object.fromEntries(Object.entries(contents).map(([p, text]) => [p, new TextEncoder().encode(text)]));
     const modules: Record<string, string> = { [`${name}/home`]: "pages/home" };
     const hashes: Record<string, string> = {};
-    for (const [module, path] of Object.entries(modules)) hashes[module] = await sha256Hex(files[`${path}.jsb`]!);
+    for (const path of Object.values(modules)) hashes[`${path}.jsb`] = await sha256Hex(files[`${path}.jsb`]!);
     for (const path of [...Object.keys(strings), ...Object.keys(options.assets ?? {})]) hashes[path] = await sha256Hex(files[path]!);
     const manifest: Record<string, unknown> = {
         pages: [`${name}/home`],
