@@ -19,6 +19,8 @@
 
 内容按 `(app, pkg, hostVersion, version)` 存一份；channel 只是指针，staging 验过的版本晋级到 production 只动指针，不重传。
 
+这两类都允许任意来源读取（`Access-Control-Allow-Origin: *`，仅 `GET` / `HEAD`）：客户端读的东西本来就公开，放开后浏览器里的看板可以直接读线上指针，按它算覆盖率。发布与管理接口仍只限同源。
+
 ## 发布
 
 所有请求带 `Authorization: Bearer <token>`。

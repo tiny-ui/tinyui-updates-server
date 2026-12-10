@@ -19,6 +19,8 @@ Two kinds of `GET`, relative to `https://<host>/<app>/<channel>`:
 
 Content is stored once per `(app, pkg, hostVersion, version)`; a channel is only a pointer, so promoting a verified version from `staging` to `production` moves the pointer and transfers nothing.
 
+Both are readable from any origin (`Access-Control-Allow-Origin: *`, `GET` / `HEAD` only): what clients read is public anyway, and a dashboard in the browser can then read the live pointer to measure adoption against it. Publishing and management stay same-origin.
+
 ## Publishing
 
 All requests carry `Authorization: Bearer <token>`.
