@@ -315,21 +315,13 @@ describe("publishing and delivery", () => {
         for (const path of paths) expect((await request(`/${app}/production/${pkg}/${hostVersion}/${pointer.version}/${path}`)).status).toBe(200);
     });
 
-    it("refuses hashes that list the manifest itself, a file inside another, or come as an array", async () => {
-        const cases: [string, (m: Record<string, unknown>) => void, string][] = [
-            ["self", (m) => { (m["hashes"] as Record<string, string>)["manifest.json"] = "0".repeat(64); }, "hashes lists manifest.json"],
-            ["under", (m) => { (m["hashes"] as Record<string, string>)["manifest.json/x"] = "0".repeat(64); }, "hashes lists both manifest.json and manifest.json/x"],
-            ["nested", (m) => { (m["hashes"] as Record<string, string>)["pages/home.jsb/x"] = "0".repeat(64); }, "hashes lists both pages/home.jsb and pages/home.jsb/x"],
-            ["array", (m) => { m["hashes"] = []; m["pages"] = []; m["files"] = {}; }, "hashes must map paths to strings"],
-        ];
-        for (const [version, edit, message] of cases) {
-            const p = await signedPackage({ version, edit });
-            const { app, pkg, token } = await setup({ publicKey: p.publicKey });
-            await uploadContent(app, pkg, "1", p, token);
-            const r = await publishPointer(app, "production", pkg, "1", p, token);
-            expect(r.status, version).toBe(400);
-            expect(await r.text()).toContain(message);
-        }
+    it("refuses hashes that come as an array", async () => {
+        const p = await signedPackage({ version: "array", edit: (m) => { m["hashes"] = []; m["pages"] = []; m["files"] = {}; } });
+        const { app, pkg, token } = await setup({ publicKey: p.publicKey });
+        await uploadContent(app, pkg, "1", p, token);
+        const r = await publishPointer(app, "production", pkg, "1", p, token);
+        expect(r.status).toBe(400);
+        expect(await r.text()).toContain("hashes must map paths to strings");
     });
 
     it("refuses a manifest naming a file its hashes does not list", async () => {

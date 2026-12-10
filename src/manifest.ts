@@ -23,24 +23,6 @@ export function payload(manifest: Manifest): string[] {
     return Object.keys(manifest.hashes);
 }
 
-/**
- * The first path a version directory cannot hold beside the others: `manifest.json` itself, which the signature covers
- * instead, or a file another path needs as a directory (`pages/home` and `pages/home/x.jsb`).
- */
-function clashingPath(paths: string[]): string | undefined {
-    if (paths.includes("manifest.json")) return "manifest.json";
-    // the manifest is always there as a file, listed or not
-    const files = new Set([...paths, "manifest.json"]);
-    for (const path of paths) {
-        const segments = path.split("/");
-        for (let i = 1; i < segments.length; i++) {
-            const parent = segments.slice(0, i).join("/");
-            if (files.has(parent)) return `both ${parent} and ${path}`;
-        }
-    }
-    return undefined;
-}
-
 /** The files the manifest's other fields point at: each page's bytecode, each language's strings, each image. */
 function namedFiles(manifest: Manifest): string[] {
     return [
@@ -113,8 +95,6 @@ export function parseManifest(text: string): Manifest {
     for (const path of Object.keys(manifest.hashes)) {
         if (!isObjectPath(path)) throw new Error(`manifest.json hashes lists ${path}, which is not a file path`);
     }
-    const clash = clashingPath(Object.keys(manifest.hashes));
-    if (clash) throw new Error(`manifest.json hashes lists ${clash}: a version cannot hold that file`);
     const unlisted = namedFiles(manifest).filter((path) => !Object.hasOwn(manifest.hashes, path));
     if (unlisted.length > 0) throw new Error(`manifest.json names ${unlisted.join(", ")}, which hashes does not list; bundle it again with a current tinyui-cli`);
     for (const hash of Object.values(manifest.hashes)) {
