@@ -29,7 +29,8 @@ export function payload(manifest: Manifest): string[] {
  */
 function clashingPath(paths: string[]): string | undefined {
     if (paths.includes("manifest.json")) return "manifest.json";
-    const files = new Set(paths);
+    // the manifest is always there as a file, listed or not
+    const files = new Set([...paths, "manifest.json"]);
     for (const path of paths) {
         const segments = path.split("/");
         for (let i = 1; i < segments.length; i++) {

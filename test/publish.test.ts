@@ -318,6 +318,7 @@ describe("publishing and delivery", () => {
     it("refuses hashes that list the manifest itself, a file inside another, or come as an array", async () => {
         const cases: [string, (m: Record<string, unknown>) => void, string][] = [
             ["self", (m) => { (m["hashes"] as Record<string, string>)["manifest.json"] = "0".repeat(64); }, "hashes lists manifest.json"],
+            ["under", (m) => { (m["hashes"] as Record<string, string>)["manifest.json/x"] = "0".repeat(64); }, "hashes lists both manifest.json and manifest.json/x"],
             ["nested", (m) => { (m["hashes"] as Record<string, string>)["pages/home.jsb/x"] = "0".repeat(64); }, "hashes lists both pages/home.jsb and pages/home.jsb/x"],
             ["array", (m) => { m["hashes"] = []; m["pages"] = []; m["files"] = {}; }, "hashes must map paths to strings"],
         ];
